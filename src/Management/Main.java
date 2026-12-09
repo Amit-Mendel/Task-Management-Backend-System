@@ -1,14 +1,19 @@
 package Management;
 
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
-import com.sun.net.httpserver.HttpServer;
+import java.util.Map;
+
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
-import java.net.InetSocketAddress;
-import java.io.OutputStream;
-import java.io.IOException;
-import java.io.InputStream;
+import com.sun.net.httpserver.HttpServer;
 
 public class Main {
 	
@@ -75,14 +80,33 @@ public class Main {
         }
     }
 
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+
+    private static String readBody(HttpExchange exchange) throws IOException {
+        return new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+    }
+
+    private static void send(HttpExchange exchange, int status, String body, String contentType) throws IOException {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", contentType + "; charset=UTF-8");
+        exchange.sendResponseHeaders(status, bytes.length);
+        try (OutputStream os = exchange.getResponseBody()) {
+            os.write(bytes);
+        }
+    }
+
+    private static void sendText(HttpExchange exchange, int status, String body) throws IOException {
+        send(exchange, status, body, "text/plain");
+    }
+
+    private static String errorMessage(Exception e) {
+        return "Error from Java: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+    }
+
     static class HelloHandler implements HttpHandler {
         @Override
         public void handle(HttpExchange exchange) throws IOException {
-            String response = "Welcome to your awesome Task Management API!";
-            exchange.sendResponseHeaders(200, response.getBytes().length);
-            OutputStream os = exchange.getResponseBody();
-            os.write(response.getBytes());
-            os.close();
+            sendText(exchange, 200, "Welcome to your awesome Task Management API!");
         }
     }
 
@@ -98,82 +122,39 @@ public class Main {
             String method = exchange.getRequestMethod();
 
             if ("GET".equals(method)) {
-                List<Employee> employees = manager.getAllEmployeesList();
-                
-                StringBuilder jsonBuilder = new StringBuilder();
-                jsonBuilder.append("{\n");
-                jsonBuilder.append("  \"employees\": [\n");
-                
-                for (int i = 0; i < employees.size(); i++) {
-                    Employee emp = employees.get(i);
-                    jsonBuilder.append("    {\n");
-                    jsonBuilder.append("      \"id\": ").append(emp.getID_number()).append(",\n");
-                    jsonBuilder.append("      \"full_name\": \"").append(emp.getFullName()).append("\",\n");
-                    jsonBuilder.append("      \"role\": \"").append(emp.getRole().getType()).append("\"\n");
-                    
-                    if (i < employees.size() - 1) {
-                        jsonBuilder.append("    },\n");
-                    } else {
-                        jsonBuilder.append("    }\n");
-                    }
+                List<Map<String, Object>> employees = new ArrayList<>();
+                for (Employee emp : manager.getAllEmployeesList()) {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("id", emp.getID_number());
+                    item.put("full_name", emp.getFullName());
+                    item.put("role", emp.getRole().getType().name());
+                    employees.add(item);
                 }
-                
-                jsonBuilder.append("  ]\n");
-                jsonBuilder.append("}");
-                
-                exchange.getResponseHeaders().set("Content-Type", "application/json; charset=UTF-8");
-                byte[] responseBytes = jsonBuilder.toString().getBytes();
-                exchange.sendResponseHeaders(200, responseBytes.length);
-                OutputStream os = exchange.getResponseBody();
-                os.write(responseBytes);
-                os.close();
-                
-            } else if ("POST".equals(method)) {
-                    try {
-                        // 1. קריאת המידע שנשלח מפייתון
-                        InputStream is = exchange.getRequestBody();
-                        String requestBody = new String(is.readAllBytes());
-                        System.out.println(">>> Received JSON from Python: " + requestBody);
-                        
-                        // 2. המרה של ה-JSON לאובייקט
-                        Gson gson = new Gson();
-                        Employee newEmployee = gson.fromJson(requestBody, Employee.class);
-                        
-                        // --- בדיקת רנטגן 1: האם ה-ID עבר בהצלחה או הפך ל-0? ---
-                        System.out.println(">>> X-RAY 1: Parsed Employee ID is: " + newEmployee.getID_number());
-                        // -----------------------------------------------------
+                send(exchange, 200, GSON.toJson(Map.of("employees", employees)), "application/json");
 
-                        // 3. ניסיון הוספה
-                        manager.addEmployee(newEmployee); 
-                        
-                        // --- בדיקת רנטגן 2: האם העובד באמת נכנס לזיכרון של השרת? ---
-                        Employee checkInMem = manager.getEmployeeByID(newEmployee.getID_number());
-                        System.out.println(">>> X-RAY 2: Is Employee in RAM now? " + (checkInMem != null));
-                        // -----------------------------------------------------------
-                        
-                        System.out.println(">>> New Employee added successfully via Python!");
-                        String response = "Java Server: Employee created and saved to DB successfully!";
-                        exchange.sendResponseHeaders(201, response.getBytes().length); 
-                        OutputStream os = exchange.getResponseBody();
-                        os.write(response.getBytes());
-                        os.close();
-                    
+            } else if ("POST".equals(method)) {
+                try {
+                    String requestBody = readBody(exchange);
+                    System.out.println(">>> Received JSON Employee: " + requestBody);
+                    Employee newEmployee = GSON.fromJson(requestBody, Employee.class);
+                    if (newEmployee == null || newEmployee.getRole() == null || newEmployee.getRole().getType() == null) {
+                        throw new IllegalArgumentException("Employee must include a valid role.");
+                    }
+                    manager.addEmployee(newEmployee);
+                    sendText(exchange, 201, "Java Server: Employee created and saved to DB successfully!");
+                } catch (IllegalStateException e) {
+                    // Duplicate ID
+                    sendText(exchange, 409, errorMessage(e));
                 } catch (Exception e) {
-                    // תפסנו את ההתרסקות!
-                    System.out.println(">>> SERVER CRASH CAUGHT IN POST!");
-                    e.printStackTrace(); 
-                    
-                    String errorMsg = (e.getMessage() != null) ? e.getMessage() : "Unknown Crash";
-                    String errorResponse = "Error from Java: " + errorMsg;
-                    exchange.sendResponseHeaders(409, errorResponse.getBytes().length); 
-                    OutputStream os = exchange.getResponseBody();
-                    os.write(errorResponse.getBytes());
-                    os.close();
+                    System.out.println(">>> Failed to create employee: " + e);
+                    sendText(exchange, 400, errorMessage(e));
                 }
+            } else {
+                sendText(exchange, 405, "Method not allowed. Use GET or POST.");
             }
         }
     }
-    
+
     static class TasksHandler implements HttpHandler {
         private TaskManager manager;
 
@@ -187,51 +168,27 @@ public class Main {
 
             if ("POST".equals(method)) {
                 try {
-                    // 1. קריאת המידע מהפייתון
-                    InputStream is = exchange.getRequestBody();
-                    String requestBody = new String(is.readAllBytes());
+                    String requestBody = readBody(exchange);
                     System.out.println(">>> Received JSON Task: " + requestBody);
-                    
-                    Gson gson = new Gson();
-                    Task newTask = gson.fromJson(requestBody, Task.class);
-                    
+                    Task newTask = GSON.fromJson(requestBody, Task.class);
+                    if (newTask == null || newTask.getCreator() == null || newTask.getAssignedEmployee() == null) {
+                        throw new IllegalArgumentException("Task must include creator and assignedEmployee.");
+                    }
                     Employee creator = manager.getEmployeeByID(newTask.getCreator().getID_number());
                     Employee assignee = manager.getEmployeeByID(newTask.getAssignedEmployee().getID_number());
-                    
                     if (creator == null || assignee == null) {
                         throw new IllegalArgumentException("Creator or Assignee ID does not exist in the system!");
                     }
-                    
                     newTask.setCreator(creator);
                     newTask.setAssignedEmployee(assignee);
-                    
-                    DBTest.saveTask(newTask);
-                    manager.addTask(newTask, creator);
-                    
-                    System.out.println(">>> New Task saved successfully via Python!");
-                    String response = "Java Server: Task created successfully!";
-                    exchange.sendResponseHeaders(201, response.getBytes().length); 
-                    OutputStream os = exchange.getResponseBody();
-                    os.write(response.getBytes());
-                    os.close();
-                    
+                    manager.createTask(newTask, creator);
+                    sendText(exchange, 201, "Java Server: Task created successfully!");
                 } catch (Exception e) {
-                    System.out.println(">>> SERVER CRASH CAUGHT IN POST TASKS!");
-                    e.printStackTrace(); 
-                    
-                    String errorMsg = (e.getMessage() != null) ? e.getMessage() : "Unknown Crash";
-                    String errorResponse = "Error from Java: " + errorMsg;
-                    exchange.sendResponseHeaders(400, errorResponse.getBytes().length);
-                    OutputStream os = exchange.getResponseBody();
-                    os.write(errorResponse.getBytes());
-                    os.close();
+                    System.out.println(">>> Failed to create task: " + e);
+                    sendText(exchange, 400, errorMessage(e));
                 }
             } else {
-                String response = "GET Tasks is not supported yet.";
-                exchange.sendResponseHeaders(405, response.getBytes().length);
-                OutputStream os = exchange.getResponseBody();
-                os.write(response.getBytes());
-                os.close();
+                sendText(exchange, 405, "GET Tasks is not supported yet.");
             }
         }
     }

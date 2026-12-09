@@ -20,7 +20,7 @@ def test_create_valid_employee():
         "first_name": random.choice(FIRST_NAMES),
         "last_name": random.choice(LAST_NAMES),
         "role": {"role": random_role, "salary": random.randint(10000, 30000), "desc": "QA Test Role"},
-        "startingDate": 2024
+        "working_since": 2024
     }
     response = requests.post(f"{BASE_URL}/api/employees", json=data)
     assert response.status_code == 201
@@ -31,7 +31,7 @@ def test_prevent_duplicate_employee():
         "first_name": "Duplicate",
         "last_name": "Hacker",
         "role": {"role": "Employee", "salary": 10000, "desc": "Worker"},
-        "startingDate": 2024
+        "working_since": 2024
     }
     response = requests.post(f"{BASE_URL}/api/employees", json=data)
     assert response.status_code == 409
@@ -53,7 +53,7 @@ def test_viewer_cannot_create_task():
         "first_name": random.choice(FIRST_NAMES),
         "last_name": "TheViewer",
         "role": {"role": "Viewer", "salary": 5000, "desc": "Just looking"},
-        "startingDate": 2024
+        "working_since": 2024
     }
     response_viewer = requests.post(f"{BASE_URL}/api/employees", json=viewer_data)
     assert response_viewer.status_code == 201
@@ -70,4 +70,4 @@ def test_viewer_cannot_create_task():
     response = requests.post(f"{BASE_URL}/api/tasks", json=task_data)
 
     assert response.status_code == 400
-    assert "premission" in response.text
+    assert "permission" in response.text

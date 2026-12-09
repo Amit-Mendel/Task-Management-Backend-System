@@ -66,11 +66,15 @@ public class Task {
 	}
 	
 	public void addSubTask(Task task, Employee employee) {
-		subTasksQueue.enqueue(task, employee);
+		getSubTasksQueue().enqueue(task, employee);
 		System.out.println("SubTask added");
 	}
 	
 	public LinkedListQueue getSubTasksQueue() {
+		// Gson skips the constructor, so tasks created from JSON start with a null queue
+		if (subTasksQueue == null) {
+			subTasksQueue = new LinkedListQueue();
+		}
 		return this.subTasksQueue;
 	}
 	

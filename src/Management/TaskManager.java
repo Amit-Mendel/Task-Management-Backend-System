@@ -16,20 +16,17 @@ public class TaskManager {
 	public void updateTaskStatus(Task task, Employee employee, String status) {
 		if(permission.updateTaskStatus(task, employee)) {
 			if(status.equals("Done")) {
-				LinkedListQueue Queue = task.getSubTasksQueue();
-				while(!Queue.isEmpty()) {
-					Node First = Queue.peek();
-					Task subTask = First.getTask();
+				for (Node node = task.getSubTasksQueue().peek(); node != null; node = node.getNext()) {
+					Task subTask = node.getTask();
 					if(!subTask.getStatus().equals("Done")) {
 						throw new DependencyNotMetException("Cannot complete task: Subtask " + subTask.getTaskID() + " is not Done yet.");
 					}
-					Queue.dequeue();
 				}
 			}
 		task.setStatus(status);
 		System.out.println("Task " + task.getTaskID() + " :Status updated");
 		} else {
-			throw new UnauthorizedActionException("You dont have premission to do this action.");
+			throw new UnauthorizedActionException("You dont have permission to do this action.");
 		}
 	}
 	
@@ -39,7 +36,7 @@ public class TaskManager {
 			System.out.println(employee + " was assigned to task " + task.getTaskID());
 		}
 		else {
-			throw new UnauthorizedActionException("You dont have premission to do this action.");
+			throw new UnauthorizedActionException("You dont have permission to do this action.");
 		}
 	}
 	
@@ -49,7 +46,7 @@ public class TaskManager {
 			list.remove(task);
 		}
 		else {
-			throw new UnauthorizedActionException("You dont have premission to do this action.");
+			throw new UnauthorizedActionException("You dont have permission to do this action.");
 		}
 	}
 	
@@ -59,8 +56,18 @@ public class TaskManager {
 			System.out.println(employee +" created task " + task.getTaskID());
 		}
 		else {
-			throw new UnauthorizedActionException("You dont have premission to do this action.");
+			throw new UnauthorizedActionException("You dont have permission to do this action.");
 		}
+	}
+	
+	// Used by the API: checks permission first, and only then saves to SQL and memory.
+	public void createTask(Task task, Employee employee) {
+		if(!permission.Can_add_task(employee, task)) {
+			throw new UnauthorizedActionException("You dont have permission to do this action.");
+		}
+		DBTest.saveTask(task);
+		list.add(task);
+		System.out.println(employee + " created task " + task.getTaskID());
 	}
 	
 	public void employeeTasks(Employee employee) {
@@ -80,10 +87,10 @@ public class TaskManager {
 	
 	public void addSubTask(Task task, Task subTask, Employee employee) {
 		if(permission.Can_addSubTask(task, employee)) {
-			task.addSubTask(subTask, employee);;
+			task.addSubTask(subTask, employee);
 			System.out.println("SubTask add to " + task.getTaskID());
 		} else {
-			throw new UnauthorizedActionException("You dont have premission to do this action.");
+			throw new UnauthorizedActionException("You dont have permission to do this action.");
 		}
 	}
 	

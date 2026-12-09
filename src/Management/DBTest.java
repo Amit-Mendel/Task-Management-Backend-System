@@ -12,37 +12,33 @@ import java.util.List;
 
 public class DBTest {
     
-    private static final String URL = "jdbc:sqlserver://db:1433;databaseName=TaskDB;user=sa;password=YourPassword123!;encrypt=true;trustServerCertificate=true;";
-    
-    public static Connection getConnection() {
-        Connection conn = null;
-        try {
-            Class.forName("com.microsoft.sqlserver.jdbc.SQLServerDriver");
-            conn = DriverManager.getConnection(URL);
-            
-        } catch (ClassNotFoundException e) {
-            System.out.println("ERROR: Driver JAR file was not found in the Classpath!");
-            e.printStackTrace();
-        } catch (SQLException e) {
-            System.out.println("ERROR: Failed to connect to SQL Server.");
-            e.printStackTrace();
-        }
-        return conn;
+    // Connection settings come from environment variables (set in docker-compose.yml).
+    private static final String HOST = envOrDefault("DB_HOST", "db");
+    private static final String PASSWORD = envOrDefault("DB_PASSWORD", "YourPassword123!");
+    private static final String URL = "jdbc:sqlserver://" + HOST + ":1433;databaseName=TaskDB;user=sa;password="
+            + PASSWORD + ";encrypt=true;trustServerCertificate=true;";
+
+    private static String envOrDefault(String name, String fallback) {
+        String value = System.getenv(name);
+        return (value == null || value.isBlank()) ? fallback : value;
+    }
+
+    public static Connection getConnection() throws SQLException {
+        return DriverManager.getConnection(URL);
     }
 
     
     public static void saveEmployee(Employee emp) {
     	if (isEmployeeExists(emp.getID_number())) {
-    		throw new IllegalArgumentException("Employee with ID " + emp.getID_number() + " already exists in SQL.");
+    		throw new IllegalStateException("Employee with ID " + emp.getID_number() + " already exists in SQL.");
         }
     	
     	String sql = "INSERT INTO employees (id_number, first_name, last_name, role, working_since) VALUES (?, ?, ?, ?, ?)";
     	try (Connection conn = getConnection();
                 PreparedStatement pstmt = conn.prepareStatement(sql)) {
                
-               String[] nameParts = emp.getFullName().split(" ", 2);
-               String firstName = nameParts[0];
-               String lastName = (nameParts.length > 1) ? nameParts[1] : "";
+               String firstName = emp.getFirstName();
+               String lastName = emp.getLastName();
                pstmt.setInt(1, emp.getID_number());
                pstmt.setString(2, firstName);
                pstmt.setString(3, lastName);
@@ -68,7 +64,7 @@ public class DBTest {
             }
             
         } catch (SQLException e) {
-            e.printStackTrace();
+            throw new RuntimeException("Database error: " + e.getMessage());
         }
         return false;
     }
@@ -88,7 +84,7 @@ public class DBTest {
             }
             
         } catch (SQLException e) {
-            e.printStackTrace();
+            throw new RuntimeException("Database error: " + e.getMessage());
         }
         return false;
     }
@@ -96,8 +92,7 @@ public class DBTest {
     public static void saveTask(Task task) {
     	
     	if (isTaskExists(task.getTask(), task.getCreator().getID_number())) {
-            System.out.println("INFO: Task '" + task.getTask() + "' already exists. Skipping save.");
-            return;
+            throw new IllegalArgumentException("Task '" + task.getTask() + "' already exists for this creator.");
         }
     	
     	String sql = "INSERT INTO tasks (task_description, status, started, creator_id, assigned_employee_id, parent_task_id) VALUES (?, ?, ?, ?, ?, ?)";
@@ -127,8 +122,7 @@ public class DBTest {
                 }
                 
             } catch (SQLException e) {
-                System.out.println("ERROR: Could not save task to SQL.");
-                e.printStackTrace();
+                throw new RuntimeException("Could not save task to SQL: " + e.getMessage());
             }
         }
     
@@ -148,7 +142,6 @@ public class DBTest {
                 int creatorId = rs.getInt("creator_id");
                 int assigneeId = rs.getInt("assigned_employee_id");
                 
-                // מציאת העובדים לפי ה-ID ששמור ב-SQL
                 Employee creator = findEmployeeById(allEmployees, creatorId);
                 Employee assignee = findEmployeeById(allEmployees, assigneeId);
                 
@@ -159,7 +152,7 @@ public class DBTest {
                 loadedTasks.add(task);
             }
         } catch (SQLException e) {
-            e.printStackTrace();
+            System.out.println("ERROR: Could not load tasks from SQL: " + e.getMessage());
         }
         return loadedTasks;
     }
@@ -187,8 +180,7 @@ public class DBTest {
                 Roles roleEnum = Roles.valueOf(roleName); 
                 Role empRole = new Role(roleEnum, 0, roleName); 
                 
-                String fullName = firstName + " " + lastName;
-                Employee emp = new Employee(fullName, roleName, id, workingSince, empRole);
+                Employee emp = new Employee(firstName, lastName, id, workingSince, empRole);
                 
                 manager.loadEmployeeToMemory(emp);
                 count++;
@@ -202,7 +194,9 @@ public class DBTest {
     }
     
     
-    public static void main(String[] args) {
-        getConnection();
+    public static void main(String[] args) throws SQLException {
+        try (Connection conn = getConnection()) {
+            System.out.println("Connected to SQL Server successfully.");
+        }
     }
 }

@@ -3,6 +3,7 @@ bin/
 *.class
 target/
 *.jar
+!lib/*.jar
 
 # Python cache & venv
 __pycache__/
@@ -22,3 +23,5 @@ venv/
 # OS files
 .DS_Store
 Thumbs.db
+# Windows-auth native lib (not needed in Docker)
+mssql-jdbc_auth-*.dll

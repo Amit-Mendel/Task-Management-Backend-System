@@ -20,7 +20,7 @@ def create_employee(employee_id):
             "salary": random_salary,
             "desc": f"Automated {random_role}"
         },
-        "startingDate": random_year
+        "working_since": random_year
     }
 
     try:
