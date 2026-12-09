@@ -1,59 +1,35 @@
-# Backend Task Management System
+# Task Management Backend
 
-A Java REST API for managing employees and tasks with role-based permissions, backed by SQL Server. Everything runs in Docker Compose, and there's an automated Python test suite.
+A backend for managing employees and tasks, written in Java with SQL Server. It runs with Docker Compose, and I wrote API tests for it in Python with Pytest.
 
-**Tech stack:** Java 21 · SQL Server 2022 · Docker & Docker Compose · Gson · Python · Pytest · REST API
+Each employee has a role (Admin, Manager, Employee or Viewer), and the system checks permissions on every action. For example, a Viewer can't create tasks. A task can have subtasks, and it can't be marked as Done until all of its subtasks are done.
 
-## Features
+**Stack:** Java 21, SQL Server, Docker Compose, Gson, Python, Pytest
 
-- **REST API** built on Java's built-in `HttpServer` (no framework)
-- **Role-based permissions:** `Admin`, `MANAGER`, `Employee`, `Viewer`. For example, a Viewer can't create tasks, and only Admin/Manager can add subtasks.
-- **Subtask dependencies:** a task can't be marked `Done` while any of its subtasks aren't done
-- **Persistence:** employees and tasks are stored in SQL Server and loaded back into memory when the server starts
-- **Automatic DB setup:** the database and tables are created on first run
+## How it's built
 
-## Project Structure
+The Java code is in `src/Management`. `Main.java` starts the server and loads the existing data from the database, `TaskManager` holds the business logic, `Permissions` decides who can do what, and `DBTest` handles everything related to SQL. I implemented the subtask queue myself as a linked list (`LinkedListQueue`).
 
-```text
-├── src/Management/
-│   ├── Main.java               # Boots the system, loads data from SQL, starts the REST API
-│   ├── TaskManager.java        # Business logic: tasks, employees, permission checks
-│   ├── Permissions.java        # Who is allowed to do what, per role
-│   ├── DBTest.java             # SQL Server access (JDBC)
-│   ├── Employee.java, Task.java, Role.java, Roles.java
-│   ├── LinkedListQueue.java, Node.java   # Custom queue for subtasks
-│   └── *Exception.java         # Permission / dependency errors
-├── db/init.sql                 # Creates TaskDB and its tables
-├── lib/                        # Gson + SQL Server JDBC driver
-├── Dockerfile                  # Builds and runs the Java server
-├── docker-compose.yml          # SQL Server + DB init + Java server
-├── test_system.py              # Pytest API tests
-├── stress_test.py              # Load test: creates 500 employees
-└── stress_test_tasks.py        # Load test: creates 1000 tasks
-```
+The database schema is in `db/init.sql` and is created automatically the first time you run the project.
 
-## Run
+## Running it
 
-Requires [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+You need Docker Desktop.
 
 ```bash
 docker compose up --build
 ```
 
-This starts SQL Server, waits until it's ready, creates the database and tables, and then starts the API on `http://localhost:8080`. Data is kept in a Docker volume between restarts. To start from an empty database, run `docker compose down -v`.
-
-The SA password defaults to `YourPassword123!`. To change it, copy `.env.example` to `.env` and set `DB_PASSWORD`.
+The server runs at `http://localhost:8080`. The data is kept between runs. To start over with an empty database, run `docker compose down -v`.
 
 ## API
 
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/api/hello` | Health check |
-| GET | `/api/employees` | List all employees |
-| POST | `/api/employees` | Create an employee (`201`; `409` if the ID exists; `400` for invalid data) |
-| POST | `/api/tasks` | Create a task (`201`; `400` if not permitted or invalid) |
+- `GET /api/employees` returns all employees
+- `POST /api/employees` adds an employee (returns 409 if the ID already exists)
+- `POST /api/tasks` adds a task (returns 400 if the employee doesn't have permission)
 
-**Create employee:**
+Example of adding an employee:
+
 ```json
 {
   "id_number": 1001,
@@ -64,24 +40,13 @@ The SA password defaults to `YourPassword123!`. To change it, copy `.env.example
 }
 ```
 
-**Create task:**
-```json
-{
-  "task": "Write API docs",
-  "status": "To Do",
-  "started": 2024,
-  "creator": { "id_number": 1001 },
-  "assignedEmployee": { "id_number": 1001 }
-}
-```
-
 ## Tests
 
-With the server running:
+While the server is running:
 
 ```bash
 pip install -r requirements.txt
 python -m pytest test_system.py -v
-python stress_test.py          # optional load test (employees)
-python stress_test_tasks.py    # optional load test (tasks, run after stress_test.py)
 ```
+
+There are also two load tests, `stress_test.py` and `stress_test_tasks.py`, that send hundreds of requests to the server.
