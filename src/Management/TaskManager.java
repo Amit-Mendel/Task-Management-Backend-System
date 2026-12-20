@@ -23,6 +23,7 @@ public class TaskManager {
 					}
 				}
 			}
+		DBTest.updateTaskStatus(task.getTaskID(), status);
 		task.setStatus(status);
 		System.out.println("Task " + task.getTaskID() + " :Status updated");
 		} else {
@@ -30,10 +31,11 @@ public class TaskManager {
 		}
 	}
 	
-	public void assignEmployeeToTask(Task task, Employee employee) {
-		if(permission.Can_assignEmployeeToTask(task, employee)) {
-			task.setAssignedEmployee(employee);
-			System.out.println(employee + " was assigned to task " + task.getTaskID());
+	public void assignEmployeeToTask(Task task, Employee assignee, Employee actor) {
+		if(permission.Can_assignEmployeeToTask(task, actor)) {
+			DBTest.updateTaskAssignee(task.getTaskID(), assignee.getID_number());
+			task.setAssignedEmployee(assignee);
+			System.out.println(assignee + " was assigned to task " + task.getTaskID());
 		}
 		else {
 			throw new UnauthorizedActionException("You dont have permission to do this action.");
@@ -43,6 +45,7 @@ public class TaskManager {
 	public void DeleteTask(Task task, Employee employee) {
 		if(permission.Can_delete_task(employee, task)) {
 			System.out.println("Task " + task.getTaskID() + " Deleted by " + employee.getFullName());
+			DBTest.deleteTask(task);
 			list.remove(task);
 		}
 		else {
@@ -70,6 +73,45 @@ public class TaskManager {
 		System.out.println(employee + " created task " + task.getTaskID());
 	}
 	
+	// Used by the API: checks permission first, then saves the sub-task to SQL (with its parent) and attaches it.
+	public void createSubTask(Task parent, Task subTask, Employee employee) {
+		if(!permission.Can_addSubTask(parent, employee)) {
+			throw new UnauthorizedActionException("You dont have permission to do this action.");
+		}
+		subTask.setParentTask(parent);
+		DBTest.saveTask(subTask);
+		parent.addSubTask(subTask, employee);
+		System.out.println("SubTask " + subTask.getTaskID() + " added to " + parent.getTaskID());
+	}
+
+	public ArrayList<Task> getAllTasks() {
+		return new ArrayList<>(list);
+	}
+
+	// Finds a task (main task or sub-task) by its ID. Returns null if not found.
+	public Task getTaskByID(int id) {
+		for (Task t : list) {
+			Task found = findInTree(t, id);
+			if (found != null) {
+				return found;
+			}
+		}
+		return null;
+	}
+
+	private Task findInTree(Task task, int id) {
+		if (task.getTaskID() == id) {
+			return task;
+		}
+		for (Node node = task.getSubTasksQueue().peek(); node != null; node = node.getNext()) {
+			Task found = findInTree(node.getTask(), id);
+			if (found != null) {
+				return found;
+			}
+		}
+		return null;
+	}
+
 	public void employeeTasks(Employee employee) {
 		if(permission.getEmployeeTasks(employee)) {
 			boolean found = false;

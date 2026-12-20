@@ -11,6 +11,7 @@ import java.util.Map;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
@@ -165,6 +166,35 @@ public class Main {
         @Override
         public void handle(HttpExchange exchange) throws IOException {
             String method = exchange.getRequestMethod();
+            String path = exchange.getRequestURI().getPath();
+            String rest = path.substring("/api/tasks".length());
+            if (rest.startsWith("/")) {
+                rest = rest.substring(1);
+            }
+            String[] parts = rest.isEmpty() ? new String[0] : rest.split("/");
+
+            // Everything except "POST /api/tasks" is handled here:
+            //   GET    /api/tasks
+            //   GET    /api/tasks/{id}
+            //   PATCH  /api/tasks/{id}/status     body: {"employee_id":1,"status":"Done"}
+            //   PUT    /api/tasks/{id}/assignee   body: {"employee_id":1,"assignee_id":2}
+            //   POST   /api/tasks/{id}/subtasks   body: a task JSON (creator = the acting employee)
+            //   DELETE /api/tasks/{id}?employee_id=1
+            if (parts.length > 0 || !"POST".equals(method)) {
+                try {
+                    handleTaskRoutes(exchange, method, parts);
+                } catch (NotFoundException e) {
+                    sendText(exchange, 404, errorMessage(e));
+                } catch (UnauthorizedActionException e) {
+                    sendText(exchange, 403, errorMessage(e));
+                } catch (DependencyNotMetException e) {
+                    sendText(exchange, 409, errorMessage(e));
+                } catch (Exception e) {
+                    System.out.println(">>> Task request failed: " + e);
+                    sendText(exchange, 400, errorMessage(e));
+                }
+                return;
+            }
 
             if ("POST".equals(method)) {
                 try {
@@ -182,14 +212,149 @@ public class Main {
                     newTask.setCreator(creator);
                     newTask.setAssignedEmployee(assignee);
                     manager.createTask(newTask, creator);
-                    sendText(exchange, 201, "Java Server: Task created successfully!");
+                    send(exchange, 201, GSON.toJson(Map.of("task_id", newTask.getTaskID(),
+                            "message", "Java Server: Task created successfully!")), "application/json");
+                } catch (UnauthorizedActionException e) {
+                    sendText(exchange, 403, errorMessage(e));
                 } catch (Exception e) {
                     System.out.println(">>> Failed to create task: " + e);
                     sendText(exchange, 400, errorMessage(e));
                 }
-            } else {
-                sendText(exchange, 405, "GET Tasks is not supported yet.");
             }
+        }
+
+        private void handleTaskRoutes(HttpExchange exchange, String method, String[] parts) throws IOException {
+            if (parts.length == 0) {
+                if (!"GET".equals(method)) {
+                    sendText(exchange, 405, "Method not allowed on /api/tasks.");
+                    return;
+                }
+                List<Map<String, Object>> tasks = new ArrayList<>();
+                for (Task t : manager.getAllTasks()) {
+                    tasks.add(taskToMap(t));
+                }
+                send(exchange, 200, GSON.toJson(Map.of("tasks", tasks)), "application/json");
+                return;
+            }
+
+            int taskId = parseId(parts[0], "task id");
+            Task task = manager.getTaskByID(taskId);
+            if (task == null) {
+                throw new NotFoundException("Task " + taskId + " does not exist.");
+            }
+
+            if (parts.length == 1) {
+                if ("GET".equals(method)) {
+                    send(exchange, 200, GSON.toJson(taskToMap(task)), "application/json");
+                } else if ("DELETE".equals(method)) {
+                    Employee actor = requireEmployee(queryInt(exchange, "employee_id"));
+                    if (task.getParentTask() != null) {
+                        throw new IllegalArgumentException("Deleting a sub-task is not supported.");
+                    }
+                    manager.DeleteTask(task, actor);
+                    sendText(exchange, 200, "Java Server: Task deleted.");
+                } else {
+                    sendText(exchange, 405, "Method not allowed on /api/tasks/{id}.");
+                }
+                return;
+            }
+
+            if (parts.length == 2 && "status".equals(parts[1]) && "PATCH".equals(method)) {
+                JsonObject body = readJson(exchange);
+                Employee actor = requireEmployee(bodyInt(body, "employee_id"));
+                String status = bodyString(body, "status");
+                manager.updateTaskStatus(task, actor, status);
+                sendText(exchange, 200, "Java Server: Status updated.");
+            } else if (parts.length == 2 && "assignee".equals(parts[1]) && "PUT".equals(method)) {
+                JsonObject body = readJson(exchange);
+                Employee actor = requireEmployee(bodyInt(body, "employee_id"));
+                Employee assignee = requireEmployee(bodyInt(body, "assignee_id"));
+                manager.assignEmployeeToTask(task, assignee, actor);
+                sendText(exchange, 200, "Java Server: Assignee updated.");
+            } else if (parts.length == 2 && "subtasks".equals(parts[1]) && "POST".equals(method)) {
+                Task subTask = GSON.fromJson(readBody(exchange), Task.class);
+                if (subTask == null || subTask.getCreator() == null || subTask.getAssignedEmployee() == null) {
+                    throw new IllegalArgumentException("Sub-task must include creator and assignedEmployee.");
+                }
+                Employee creator = requireEmployee(subTask.getCreator().getID_number());
+                Employee assignee = requireEmployee(subTask.getAssignedEmployee().getID_number());
+                subTask.setCreator(creator);
+                subTask.setAssignedEmployee(assignee);
+                manager.createSubTask(task, subTask, creator);
+                send(exchange, 201, GSON.toJson(Map.of("task_id", subTask.getTaskID(),
+                        "message", "Java Server: Sub-task created successfully!")), "application/json");
+            } else {
+                sendText(exchange, 405, "Unsupported route or method.");
+            }
+        }
+
+        private Map<String, Object> taskToMap(Task t) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", t.getTaskID());
+            item.put("task", t.getTask());
+            item.put("status", t.getStatus());
+            item.put("creator_id", t.getCreator().getID_number());
+            item.put("assigned_employee_id", t.getAssignedEmployee().getID_number());
+            item.put("parent_task_id", t.getParentTask() == null ? null : t.getParentTask().getTaskID());
+            item.put("subtasks_count", t.getSubTasksQueue().size());
+            return item;
+        }
+
+        private Employee requireEmployee(int id) {
+            Employee e = manager.getEmployeeByID(id);
+            if (e == null) {
+                throw new IllegalArgumentException("Employee " + id + " does not exist in the system!");
+            }
+            return e;
+        }
+
+        private int parseId(String text, String what) {
+            try {
+                return Integer.parseInt(text);
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("Invalid " + what + ": " + text);
+            }
+        }
+
+        private JsonObject readJson(HttpExchange exchange) throws IOException {
+            JsonObject obj = GSON.fromJson(readBody(exchange), JsonObject.class);
+            if (obj == null) {
+                throw new IllegalArgumentException("Request body is empty.");
+            }
+            return obj;
+        }
+
+        private int bodyInt(JsonObject body, String field) {
+            if (!body.has(field) || body.get(field).isJsonNull()) {
+                throw new IllegalArgumentException("Missing field: " + field);
+            }
+            return body.get(field).getAsInt();
+        }
+
+        private String bodyString(JsonObject body, String field) {
+            if (!body.has(field) || body.get(field).isJsonNull()) {
+                throw new IllegalArgumentException("Missing field: " + field);
+            }
+            return body.get(field).getAsString();
+        }
+
+        private int queryInt(HttpExchange exchange, String name) {
+            String query = exchange.getRequestURI().getQuery();
+            if (query != null) {
+                for (String pair : query.split("&")) {
+                    String[] kv = pair.split("=", 2);
+                    if (kv.length == 2 && kv[0].equals(name)) {
+                        return parseId(kv[1], name);
+                    }
+                }
+            }
+            throw new IllegalArgumentException("Missing query parameter: " + name);
+        }
+    }
+
+    static class NotFoundException extends RuntimeException {
+        public NotFoundException(String message) {
+            super(message);
         }
     }
 }

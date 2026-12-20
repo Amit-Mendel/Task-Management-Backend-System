@@ -126,6 +126,42 @@ public class DBTest {
             }
         }
     
+    public static void updateTaskStatus(int taskId, String status) {
+        try (Connection conn = getConnection();
+             PreparedStatement pstmt = conn.prepareStatement("UPDATE tasks SET status = ? WHERE task_id = ?")) {
+            pstmt.setString(1, status);
+            pstmt.setInt(2, taskId);
+            pstmt.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException("Could not update status in SQL: " + e.getMessage());
+        }
+    }
+
+    public static void updateTaskAssignee(int taskId, int employeeId) {
+        try (Connection conn = getConnection();
+             PreparedStatement pstmt = conn.prepareStatement("UPDATE tasks SET assigned_employee_id = ? WHERE task_id = ?")) {
+            pstmt.setInt(1, employeeId);
+            pstmt.setInt(2, taskId);
+            pstmt.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException("Could not update assignee in SQL: " + e.getMessage());
+        }
+    }
+
+    // Sub-tasks are deleted first, because they point to their parent (foreign key).
+    public static void deleteTask(Task task) {
+        for (Node node = task.getSubTasksQueue().peek(); node != null; node = node.getNext()) {
+            deleteTask(node.getTask());
+        }
+        try (Connection conn = getConnection();
+             PreparedStatement pstmt = conn.prepareStatement("DELETE FROM tasks WHERE task_id = ?")) {
+            pstmt.setInt(1, task.getTaskID());
+            pstmt.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException("Could not delete task from SQL: " + e.getMessage());
+        }
+    }
+
     public static List<Task> loadTasks(TaskManager manager, List<Employee> allEmployees) {
         List<Task> loadedTasks = new ArrayList<>();
         String sql = "SELECT * FROM tasks";
