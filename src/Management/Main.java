@@ -173,13 +173,6 @@ public class Main {
             }
             String[] parts = rest.isEmpty() ? new String[0] : rest.split("/");
 
-            // Everything except "POST /api/tasks" is handled here:
-            //   GET    /api/tasks
-            //   GET    /api/tasks/{id}
-            //   PATCH  /api/tasks/{id}/status     body: {"employee_id":1,"status":"Done"}
-            //   PUT    /api/tasks/{id}/assignee   body: {"employee_id":1,"assignee_id":2}
-            //   POST   /api/tasks/{id}/subtasks   body: a task JSON (creator = the acting employee)
-            //   DELETE /api/tasks/{id}?employee_id=1
             if (parts.length > 0 || !"POST".equals(method)) {
                 try {
                     handleTaskRoutes(exchange, method, parts);

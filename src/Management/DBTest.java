@@ -14,13 +14,21 @@ public class DBTest {
     
     // Connection settings come from environment variables (set in docker-compose.yml).
     private static final String HOST = envOrDefault("DB_HOST", "db");
-    private static final String PASSWORD = envOrDefault("DB_PASSWORD", "YourPassword123!");
+    private static final String PASSWORD = requireEnv("DB_PASSWORD");
     private static final String URL = "jdbc:sqlserver://" + HOST + ":1433;databaseName=TaskDB;user=sa;password="
             + PASSWORD + ";encrypt=true;trustServerCertificate=true;";
 
     private static String envOrDefault(String name, String fallback) {
         String value = System.getenv(name);
         return (value == null || value.isBlank()) ? fallback : value;
+    }
+
+    private static String requireEnv(String name) {
+        String value = System.getenv(name);
+        if (value == null || value.isBlank()) {
+            throw new IllegalStateException("Environment variable " + name + " is not set (see README).");
+        }
+        return value;
     }
 
     public static Connection getConnection() throws SQLException {

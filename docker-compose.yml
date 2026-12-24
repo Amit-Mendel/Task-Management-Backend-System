@@ -4,7 +4,7 @@ services:
     container_name: sql_server_db
     environment:
       - ACCEPT_EULA=Y
-      - MSSQL_SA_PASSWORD=${DB_PASSWORD:-YourPassword123!}
+      - MSSQL_SA_PASSWORD=${DB_PASSWORD:?Create a .env file with DB_PASSWORD (copy .env.example)}
     ports:
       - "127.0.0.1:1433:1433"   # reachable only from this computer
     volumes:
@@ -22,7 +22,7 @@ services:
     image: mcr.microsoft.com/mssql/server:2022-latest
     container_name: sql_server_init
     environment:
-      - DB_PASSWORD=${DB_PASSWORD:-YourPassword123!}
+      - DB_PASSWORD=${DB_PASSWORD:?Create a .env file with DB_PASSWORD (copy .env.example)}
     volumes:
       - ./db/init.sql:/init.sql:ro
     entrypoint: ["/bin/sh", "-c", "/opt/mssql-tools18/bin/sqlcmd -C -S db -U sa -P \"$$DB_PASSWORD\" -b -i /init.sql"]
@@ -37,9 +37,9 @@ services:
     container_name: java_task_server
     environment:
       - DB_HOST=db
-      - DB_PASSWORD=${DB_PASSWORD:-YourPassword123!}
+      - DB_PASSWORD=${DB_PASSWORD:?Create a .env file with DB_PASSWORD (copy .env.example)}
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"   # reachable only from this computer
     depends_on:
       db-init:
         condition: service_completed_successfully
